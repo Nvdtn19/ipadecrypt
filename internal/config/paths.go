@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -40,10 +41,35 @@ func (p *Paths) CacheDir() (string, error) {
 	return p.ensure(filepath.Join(p.Root, "cache"))
 }
 
-func (p *Paths) CachedEncryptedIPA(bundleID string, version string) (string, error) {
+// CookiesFile returns the cookie jar path for an account's CookieFile name;
+// an empty name is the original shared jar.
+func (p *Paths) CookiesFile(name string) string {
+	if name == "" {
+		name = "cookies"
+	}
+
+	return filepath.Join(p.Root, filepath.Base(name))
+}
+
+// CachedEncryptedIPA returns the cache path of a downloaded encrypted IPA.
+// scope is the owning account's Apple.CacheScope(): "" for the original
+// shared cache, otherwise a per-account directory.
+func (p *Paths) CachedEncryptedIPA(bundleID string, version string, scope string) (string, error) {
 	dir, err := p.CacheDir()
 	if err != nil {
 		return "", err
+	}
+
+	if scope != "" {
+		token := sanitizeDSID(scope)
+		if token == "" {
+			return "", fmt.Errorf("invalid account identifier %q", scope)
+		}
+
+		dir, err = p.ensure(filepath.Join(dir, "accounts", token))
+		if err != nil {
+			return "", err
+		}
 	}
 
 	return filepath.Join(dir, fmt.Sprintf("%s_%s.ipa", bundleID, version)), nil
@@ -149,4 +175,91 @@ func (p *Paths) ensure(dir string) (string, error) {
 	}
 
 	return dir, nil
+}
+
+// PurgeAccount deletes everything cached for an account: its minted FairPlay
+// credentials and its TestFlight downloads, plus its own encrypted-IPA cache
+// when scopedCache is set. The original account's IPAs live in a cache shared
+// by bundle ID and version and cannot be attributed to it, so they stay.
+func (p *Paths) PurgeAccount(dsid string, scopedCache bool) error {
+	token := sanitizeDSID(dsid)
+	if token == "" {
+		return nil
+	}
+
+	var errs []error
+
+	for _, arcade := range []bool{false, true} {
+		path, err := p.CredentialPath(dsid, arcade)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+
+	dir, err := p.CacheDir()
+	if err != nil {
+		return errors.Join(append(errs, err)...)
+	}
+
+	if scopedCache {
+		if err := os.RemoveAll(filepath.Join(dir, "accounts", token)); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	if validCacheComponent(dsid) {
+		if err := os.RemoveAll(filepath.Join(dir, "testflight", "accounts", dsid)); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	return errors.Join(errs...)
+}
+
+// PurgeAccountData deletes everything cached for one account: its decryption
+// credentials, its per-account encrypted-IPA cache and its TestFlight
+// downloads. cacheScope is the account's Apple.CacheScope(); the original
+// shared IPA cache ("" scope) cannot be attributed to one account and is left
+// alone. Missing files are not an error.
+func (p *Paths) PurgeAccountData(dsid, cacheScope string) error {
+	if dsid == "" {
+		return nil
+	}
+
+	var targets []string
+
+	for _, arcade := range []bool{false, true} {
+		path, err := p.CredentialPath(dsid, arcade)
+		if err != nil {
+			return err
+		}
+
+		targets = append(targets, path)
+	}
+
+	cache, err := p.CacheDir()
+	if err != nil {
+		return err
+	}
+
+	if token := sanitizeDSID(cacheScope); token != "" {
+		targets = append(targets, filepath.Join(cache, "accounts", token))
+	}
+
+	if validCacheComponent(dsid) {
+		targets = append(targets, filepath.Join(cache, "testflight", "accounts", dsid))
+	}
+
+	for _, target := range targets {
+		if err := os.RemoveAll(target); err != nil {
+			return fmt.Errorf("remove %s: %w", target, err)
+		}
+	}
+
+	return nil
 }

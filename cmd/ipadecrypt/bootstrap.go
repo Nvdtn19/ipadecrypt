@@ -81,7 +81,24 @@ func bootstrapHandler(cmd *cobra.Command, args []string) {
 		return
 	}
 
-	if credentialCached(paths, dsid, false) && !bootstrapRemint {
+	if !ensureCredential(cfg, paths, dsid, bootstrapRemint) {
+		return
+	}
+
+	// ---- Step 3: on-device decrypt fallback readiness ----------------
+
+	verifyDeviceDecryptReady(cfg)
+	bootstrapTestFlightSession(cmd.Context(), cfg, paths)
+
+	tui.Spacer()
+	tui.OK("bootstrap complete - run `ipadecrypt decrypt <bundle-id|app-store-id|app-store-url|path-to-local-ipa>`")
+}
+
+// ensureCredential mints and caches the account's decryption credential unless
+// one is already cached (and remint is not set). Reports whether the account
+// is ready; failures are already printed.
+func ensureCredential(cfg *config.Config, paths *config.Paths, dsid string, remint bool) bool {
+	if credentialCached(paths, dsid, false) && !remint {
 		tui.OK("credential already cached for this account")
 		tui.Info("pass --remint to replace it")
 	} else {
@@ -92,12 +109,12 @@ func bootstrapHandler(cmd *cobra.Command, args []string) {
 		tui.Bullet("optionally an Apple Arcade app from this Apple ID, to also decrypt Arcade apps")
 
 		if err := promptMintDevice(cfg); err != nil {
-			return
+			return false
 		}
 
 		if err := cfg.Save(); err != nil {
 			tui.Err("save config: %v", err)
-			return
+			return false
 		}
 
 		live := tui.NewLive()
@@ -109,17 +126,17 @@ func bootstrapHandler(cmd *cobra.Command, args []string) {
 				live.Fail("this build cannot mint credentials")
 				tui.Info("the device binaries aren't compiled into this build; install an official release")
 
-				return
+				return false
 			}
 
 			live.Fail("mint failed: %v", err)
 
-			return
+			return false
 		}
 
 		if err := saveCredential(paths, dsid, false, credential); err != nil {
 			live.Fail("cache credential: %v", err)
-			return
+			return false
 		}
 
 		live.OK("credential minted and cached")
@@ -127,13 +144,7 @@ func bootstrapHandler(cmd *cobra.Command, args []string) {
 		mintArcadeCredential(cfg, paths, dsid)
 	}
 
-	// ---- Step 3: on-device decrypt fallback readiness ----------------
-
-	verifyDeviceDecryptReady(cfg)
-	bootstrapTestFlightSession(cmd.Context(), cfg, paths)
-
-	tui.Spacer()
-	tui.OK("bootstrap complete - run `ipadecrypt decrypt <bundle-id|app-store-id|app-store-url|path-to-local-ipa>`")
+	return true
 }
 
 // TestFlight is optional. Secondary authentication can be completed later with
@@ -300,7 +311,7 @@ func bootstrapSignIn(cfg *config.Config, paths *config.Paths) (*appstore.Account
 		password = s
 	}
 
-	as, err := appstore.New(filepath.Join(paths.Root, "cookies"))
+	as, err := appstore.New(paths.CookiesFile(cfg.Apple.CookieFile))
 	if err != nil {
 		return nil, fmt.Errorf("appstore client: %w", err)
 	}

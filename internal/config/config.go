@@ -21,7 +21,15 @@ type Config struct {
 	Versions    Versions    `json:"versions,omitempty"`
 	UpdateCheck UpdateCheck `json:"updateCheck,omitzero"`
 
+	// Apple and TestFlight above are the account in use. Accounts holds the
+	// other saved accounts; see accounts.go.
+	Accounts []Account `json:"accounts,omitempty"`
+
 	path string
+
+	// home is the saved active account while a per-run --account override
+	// is in effect (see SelectAccount).
+	home *Account
 }
 
 // TestFlight holds the renewable session authenticated with the Apple account.
@@ -50,6 +58,11 @@ type Apple struct {
 	DirectoryServicesIdentifier string `json:"directoryServicesIdentifier,omitempty"`
 	StoreFront                  string `json:"storeFront,omitempty"`
 	Pod                         string `json:"pod,omitempty"`
+
+	// CookieFile names this account's cookie jar next to the config. Empty
+	// means the original shared "cookies" file; accounts added later get
+	// their own so sessions never mix.
+	CookieFile string `json:"cookieFile,omitempty"`
 
 	// StoreFrontOverride is a per-run --storefront value. It is never saved
 	// and survives SetAccount, so a mid-run re-login keeps the override.
@@ -193,7 +206,7 @@ func (c *Config) Save() error {
 		return fmt.Errorf("mkdir config dir: %w", err)
 	}
 
-	data, err := json.MarshalIndent(c, "", "  ")
+	data, err := json.MarshalIndent(c.persistedView(), "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal config: %w", err)
 	}

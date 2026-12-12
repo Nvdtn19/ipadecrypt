@@ -29,6 +29,11 @@ func resolveVersion() string {
 var (
 	rootDirOverride string
 	redactSensitive bool
+	accountOverride string
+
+	accountRemoveKeepData bool
+
+	accountRemovePurge bool
 
 	bootstrapReset     bool
 	bootstrapSkipLogin bool
@@ -69,6 +74,9 @@ func main() {
 		"config root directory path (default: ~/.ipadecrypt)")
 	root.PersistentFlags().BoolVar(&redactSensitive, "redact", false,
 		"redact sensitive identifiers (Apple ID email, storefront) from output")
+
+	root.PersistentFlags().StringVar(&accountOverride, "account", "",
+		"use this saved account (Apple ID email or DSID) for this run without switching the active one")
 
 	bootstrap := &cobra.Command{
 		Use:   "bootstrap",
@@ -163,7 +171,41 @@ func main() {
 	testFlightDecrypt.Flags().BoolVarP(&decryptVerbose, "verbose", "v", false, "print the output path during decryption")
 	testFlight.AddCommand(testFlightDecrypt)
 
-	root.AddCommand(bootstrap, decrypt, versions, testFlight)
+	accountCmd := &cobra.Command{
+		Use:   "account",
+		Short: "Manage multiple Apple accounts",
+		Long:  "Manage saved Apple accounts. The active account is used by every command; pass --account <email|dsid> to any command to use another saved account for one run.",
+	}
+	accountCmd.AddCommand(&cobra.Command{
+		Use:     "list",
+		Aliases: []string{"ls"},
+		Short:   "List saved accounts",
+		Args:    cobra.NoArgs,
+		Run:     accountListHandler,
+	})
+	accountCmd.AddCommand(&cobra.Command{
+		Use:   "use <email|dsid>",
+		Short: "Switch the active account",
+		Args:  cobra.ExactArgs(1),
+		Run:   accountUseHandler,
+	})
+	accountCmd.AddCommand(&cobra.Command{
+		Use:   "add",
+		Short: "Sign in to another Apple account and mint its decryption credential",
+		Args:  cobra.NoArgs,
+		Run:   accountAddHandler,
+	})
+	accountRemove := &cobra.Command{
+		Use:     "remove <email|dsid>",
+		Aliases: []string{"rm"},
+		Short:   "Forget a saved account",
+		Args:    cobra.ExactArgs(1),
+		Run:     accountRemoveHandler,
+	}
+	accountRemove.Flags().BoolVar(&accountRemovePurge, "purge", false, "also delete the account's cached decryption credentials and downloaded IPAs (re-adding it needs the device to mint again)")
+	accountCmd.AddCommand(accountRemove)
+
+	root.AddCommand(bootstrap, decrypt, versions, testFlight, accountCmd)
 
 	if err := root.Execute(); err != nil {
 		os.Exit(1)
@@ -178,7 +220,29 @@ func redact(s string) string {
 	return "######"
 }
 
+// loadConfigOrDefault loads the config and applies the per-run --account
+// override, if any.
 func loadConfigOrDefault(rootDir string) (*config.Config, *config.Paths, error) {
+	cfg, paths, err := loadConfigRaw(rootDir)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if accountOverride != "" {
+		if err := cfg.SelectAccount(accountOverride); err != nil {
+			if errors.Is(err, config.ErrAccountNotFound) {
+				return nil, nil, fmt.Errorf("--account %q: no such saved account (see `ipadecrypt account list`)", accountOverride)
+			}
+
+			return nil, nil, err
+		}
+	}
+
+	return cfg, paths, nil
+}
+
+// loadConfigRaw loads the config without any per-run account override.
+func loadConfigRaw(rootDir string) (*config.Config, *config.Paths, error) {
 	paths, err := config.NewPaths(rootDir)
 	if err != nil {
 		return nil, nil, err

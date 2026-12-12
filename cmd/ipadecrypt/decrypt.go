@@ -228,7 +228,7 @@ func decryptHandler(cmd *cobra.Command, args []string) {
 			return
 		}
 
-		as, err := appstore.New(filepath.Join(paths.Root, "cookies"))
+		as, err := appstore.New(paths.CookiesFile(cfg.Apple.CookieFile))
 		if err != nil {
 			tui.Err("appstore client: %v", err)
 			return
@@ -563,7 +563,7 @@ type remoteSourceDisposition struct {
 
 func fetchRemoteEncryptedSource(cfg *config.Config, paths *config.Paths, as *appstore.Client, app appstore.App, extVerID string, onAuth func(authEvent), onProgress func(cur, total int64)) (remoteSourceDisposition, error) {
 	if extVerID == "" {
-		encPath, err := paths.CachedEncryptedIPA(app.BundleID, app.Version)
+		encPath, err := paths.CachedEncryptedIPA(app.BundleID, app.Version, cfg.Apple.CacheScope())
 		if err != nil {
 			return remoteSourceDisposition{}, err
 		}
@@ -584,7 +584,7 @@ func fetchRemoteEncryptedSource(cfg *config.Config, paths *config.Paths, as *app
 		return remoteSourceDisposition{}, err
 	}
 
-	encPath, err := paths.CachedEncryptedIPA(app.BundleID, ticket.Version())
+	encPath, err := paths.CachedEncryptedIPA(app.BundleID, ticket.Version(), cfg.Apple.CacheScope())
 	if err != nil {
 		return remoteSourceDisposition{}, err
 	}

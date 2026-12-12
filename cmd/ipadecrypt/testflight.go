@@ -308,7 +308,7 @@ func withTestFlightSession[T any](ctx context.Context, cfg *config.Config, paths
 		return nil, nil, zero, err
 	}
 
-	store, err := appstore.New(filepath.Join(paths.Root, "cookies"))
+	store, err := appstore.New(paths.CookiesFile(cfg.Apple.CookieFile))
 	if err != nil {
 		return nil, nil, zero, fmt.Errorf("open App Store session: %w", err)
 	}

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -33,5 +34,44 @@ func TestCachedTestFlightIPA(t *testing.T) {
 		if _, err := paths.CachedTestFlightIPA(test.dsid, test.version, 42, test.build); err == nil {
 			t.Fatalf("accepted cache identity %#v", test)
 		}
+	}
+}
+
+func TestPurgeAccountData(t *testing.T) {
+	p, err := NewPaths(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	std, _ := p.CredentialPath("42", false)
+	arc, _ := p.CredentialPath("42", true)
+	other, _ := p.CredentialPath("43", false)
+	ipa, _ := p.CachedEncryptedIPA("com.x", "1.0", "42")
+	shared, _ := p.CachedEncryptedIPA("com.x", "1.0", "")
+
+	for _, f := range []string{std, arc, other, ipa, shared} {
+		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := p.PurgeAccountData("42", "42"); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, f := range []string{std, arc, ipa} {
+		if _, err := os.Stat(f); !os.IsNotExist(err) {
+			t.Fatalf("%s not removed", f)
+		}
+	}
+
+	for _, f := range []string{other, shared} {
+		if _, err := os.Stat(f); err != nil {
+			t.Fatalf("%s should be kept: %v", f, err)
+		}
+	}
+
+	if err := p.PurgeAccountData("42", "42"); err != nil {
+		t.Fatalf("second purge: %v", err)
 	}
 }

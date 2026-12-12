@@ -73,7 +73,7 @@ func versionsHandler(cmd *cobra.Command, args []string) {
 		}
 	}
 
-	as, err := appstore.New(filepath.Join(paths.Root, "cookies"))
+	as, err := appstore.New(paths.CookiesFile(cfg.Apple.CookieFile))
 	if err != nil {
 		tui.Err("appstore client: %v", err)
 		return

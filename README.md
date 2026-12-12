@@ -127,6 +127,20 @@ ipadecrypt testflight link <link-or-code> [--accept]
 ipadecrypt testflight decrypt <app-id> [--version <version>]
 ```
 
+## Multiple accounts
+
+ipadecrypt can keep several Apple accounts. One is *active*; every command uses it.
+
+```sh
+ipadecrypt account list                 # saved accounts, active one marked *
+ipadecrypt account add                  # sign in to another account + mint its credential
+ipadecrypt account use <email|dsid>     # switch the active account
+ipadecrypt account remove <email|dsid>  # forget an account and delete its cached credential/downloads (--keep-data to keep) (--purge also deletes its cached credentials and downloads)
+ipadecrypt --account <email|dsid> decrypt <app>   # use another account for one run only
+```
+
+Each account keeps its own App Store session, TestFlight session, decryption credential and downloaded-IPA cache, so an app downloaded with one account is never decrypted with another account's credential. Every account needs its own one-time credential mint (`account add` does it), which requires an app bought with that Apple ID installed on the jailbroken device. The device config is shared.
+
 ## Known issues
 
 - Only the supported SINF/SUPF/SUPP license formats decrypt offline; apps shipping a newer, unsupported `SC_Info` format fall back to the on-device path when a device is configured.
