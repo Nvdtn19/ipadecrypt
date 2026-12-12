@@ -19,7 +19,7 @@ func accountListHandler(cmd *cobra.Command, args []string) {
 
 	accounts := cfg.AccountList()
 	if len(accounts) == 0 {
-		tui.Info("no accounts saved; run `ipadecrypt bootstrap` or `ipadecrypt account add`")
+		tui.Info("no accounts saved; run `ipadecrypt bootstrap` or `ipadecrypt auth login`")
 		return
 	}
 
@@ -32,7 +32,7 @@ func accountListHandler(cmd *cobra.Command, args []string) {
 		tui.Bullet("%s %s  (dsid %s, storefront %s)", marker, redact(a.Email), redact(a.DSID), redact(a.StoreFront))
 	}
 
-	tui.Info("* = active account. Switch with `ipadecrypt account use <email|dsid>`, or per run with --account")
+	tui.Info("* = active account. Switch with `ipadecrypt auth use <email|dsid>`, or per run with --auth")
 }
 
 func accountUseHandler(cmd *cobra.Command, args []string) {
@@ -79,7 +79,7 @@ func accountAddHandler(cmd *cobra.Command, args []string) {
 	}
 
 	if cfg.HasAccount(email) {
-		tui.Err("%s is already saved; use `ipadecrypt account use %s`", redact(email), redact(email))
+		tui.Err("%s is already saved; use `ipadecrypt auth use %s`", redact(email), redact(email))
 		return
 	}
 
@@ -149,26 +149,30 @@ func accountRemoveHandler(cmd *cobra.Command, args []string) {
 
 	tui.OK("removed %s", redact(removed.Email))
 
-	if accountRemovePurge {
+	if accountRevokeKeepData {
+		tui.Info("its cached decryption credential and downloaded IPAs were kept; re-adding the account reuses them")
+	} else {
 		if err := paths.PurgeAccount(removed.DirectoryServicesIdentifier, removed.CookieFile != ""); err != nil {
 			tui.Warn("could not delete all cached data: %v", err)
 		} else {
-			tui.OK("deleted its cached decryption credentials and downloads")
+			tui.OK("deleted its cached decryption credentials and downloads (pass --keep-data to keep them)")
 		}
-	} else {
-		tui.Info("its cached decryption credential and downloaded IPAs were kept; re-adding the account reuses them. Pass --purge to delete them")
+
+		if removed.CookieFile == "" {
+			tui.Info("IPAs downloaded before multi-account support share one cache and were not deleted")
+		}
 	}
 
 	if cfg.Apple.Email != "" {
 		tui.Info("active account: %s", redact(cfg.Apple.Email))
 	} else {
-		tui.Info("no accounts left; run `ipadecrypt bootstrap` or `ipadecrypt account add`")
+		tui.Info("no accounts left; run `ipadecrypt bootstrap` or `ipadecrypt auth login`")
 	}
 }
 
 func accountErr(err error, key string) {
 	if errors.Is(err, config.ErrAccountNotFound) {
-		tui.Err("no saved account matches %q (see `ipadecrypt account list`)", key)
+		tui.Err("no saved account matches %q (see `ipadecrypt auth info`)", key)
 		return
 	}
 
