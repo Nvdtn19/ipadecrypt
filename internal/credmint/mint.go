@@ -371,16 +371,33 @@ func fairplaydImage(d *sshDevice) ([]byte, error) {
 		return nil, err
 	}
 
-	if !strings.HasPrefix(comm, "/") {
-		comm = "/usr/sbin/" + path.Base(comm)
+	// The process list may show only the name, and on rootfs-style jailbreaks
+	// the SSH session's / is not the system root (the real files sit under
+	// /rootfs), so try the plausible locations in turn.
+	var candidates []string
+
+	if strings.HasPrefix(comm, "/") {
+		candidates = append(candidates, comm, "/rootfs"+comm)
 	}
 
-	image, err := d.readFile(comm)
-	if err != nil {
-		return nil, fmt.Errorf("read fairplayd: %w", err)
+	name := path.Base(comm)
+	for _, dir := range []string{"/usr/sbin", "/rootfs/usr/sbin", "/usr/libexec", "/rootfs/usr/libexec"} {
+		candidates = append(candidates, dir+"/"+name)
 	}
 
-	return image, nil
+	var (
+		image   []byte
+		lastErr error
+	)
+
+	for _, candidate := range candidates {
+		image, lastErr = d.readFile(candidate)
+		if lastErr == nil {
+			return image, nil
+		}
+	}
+
+	return nil, fmt.Errorf("read fairplayd: %w (tried %s)", lastErr, strings.Join(candidates, ", "))
 }
 
 func restartFairplayd(d *sshDevice) (int, error) {
